@@ -25,3 +25,6 @@ SUBDIRS += \
     lindeapi_driver \
     measurement_setup \
     python_engine
+
+win32: SUBDIRS += candle_timing
+SUBDIRS += vector_timing
