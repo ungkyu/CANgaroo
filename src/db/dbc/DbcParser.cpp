@@ -25,6 +25,7 @@
 #include <QStringEncoder>
 #include <stdint.h>
 #include <iostream>
+#include <limits>
 #include "core/Log.h"
 #include "db/model/CanDb.h"
 
@@ -371,6 +372,8 @@ bool DbcParser::parse(CanDb &candb, DbcTokenList &tokens)
     _nsEntries.clear();
     _buEntries.clear();
     _protocolTypeExplicit = false;
+    _messageCycleTimes.clear();
+    _defaultMessageCycleTime = 0;
 
     while (!tokens.isEmpty()) {
         if (!parseSection(candb, tokens)) {
@@ -378,6 +381,9 @@ bool DbcParser::parse(CanDb &candb, DbcTokenList &tokens)
         }
     }
 
+    for (auto *message : candb.getMessageList()) {
+        message->setCycleTimeMs(_messageCycleTimes.value(message->getRaw_id(), _defaultMessageCycleTime));
+    }
     return true;
 }
 
@@ -693,29 +699,43 @@ bool DbcParser::parseSectionVal(CanDb &candb, DbcParser::DbcTokenList &tokens)
 
 void DbcParser::parseSectionBa(CanDb &candb, DbcParser::DbcTokenList &tokens)
 {
-    // Only the global ProtocolType attribute is modelled; every other attribute
-    // is skipped. Never fails, so an unusual BA_ line cannot reject the file.
+    // Unknown/malformed attributes must not reject an otherwise usable DBC.
     QString name;
     QString value;
-    if (expectString(tokens, &name) && (name == "ProtocolType") && expectString(tokens, &value))
-    {
-        // An explicit value always beats the BA_DEF_DEF_ default, in either order.
-        _protocolTypeExplicit = true;
-        candb.setJ1939(value.compare("J1939", Qt::CaseInsensitive) == 0);
+    if (expectString(tokens, &name)) {
+        if (name == "ProtocolType" && expectString(tokens, &value)) {
+            _protocolTypeExplicit = true;
+            candb.setJ1939(value.compare("J1939", Qt::CaseInsensitive) == 0);
+        } else if (name == "GenMsgCycleTime") {
+            QString scope;
+            long long rawId;
+            int cycleTime = 0;
+            if (expectIdentifier(tokens, &scope) && scope == "BO_"
+                && expectLongLong(tokens, &rawId) && rawId >= 0
+                && rawId <= std::numeric_limits<uint32_t>::max()) {
+                if (!expectInt(tokens, &cycleTime) || cycleTime < 0)
+                    cycleTime = 0;
+                _messageCycleTimes.insert(uint32_t(rawId), cycleTime);
+            }
+        }
     }
     skipUntilSectionEnding(tokens);
 }
 
-void DbcParser::parseSectionBaDefDef(CanDb &candb, DbcParser::DbcTokenList &tokens)
+void DbcParser::parseSectionBaDefDef(CanDb &candb, DbcTokenList &tokens)
 {
-    // Tools leave the BA_ line out when the value equals the attribute's
-    // default, so the default alone can mark a J1939 database.
+    // Fork integration (2026-12-10): preserve both protocol and cycle defaults.
     QString name;
-    QString value;
-    if (expectString(tokens, &name) && (name == "ProtocolType") && expectString(tokens, &value) &&
-        !_protocolTypeExplicit)
-    {
-        candb.setJ1939(value.compare("J1939", Qt::CaseInsensitive) == 0);
+    if (expectString(tokens, &name)) {
+        if (name == "ProtocolType") {
+            QString value;
+            if (expectString(tokens, &value) && !_protocolTypeExplicit)
+                candb.setJ1939(value.compare("J1939", Qt::CaseInsensitive) == 0);
+        } else if (name == "GenMsgCycleTime") {
+            int cycleTime;
+            if (expectInt(tokens, &cycleTime) && cycleTime >= 0)
+                _defaultMessageCycleTime = cycleTime;
+        }
     }
     skipUntilSectionEnding(tokens);
 }
