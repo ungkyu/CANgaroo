@@ -3,6 +3,7 @@ INCLUDEPATH += $$PWD
 LIBS += -lz
 SOURCES += $$PWD/BlfReader.cpp
 HEADERS += $$PWD/BlfReader.h
+HEADERS += $$PWD/CanBusLoad.h
 
 SOURCES += \
     $$PWD/Backend.cpp \

@@ -70,6 +70,8 @@ public:
     bool readMessage(QList<BusMessage> &msglist, unsigned int timeout_ms) override;
 
     bool updateStatistics() override;
+    void resetStatistics() override;
+    std::optional<uint64_t> getBusTimeNs() const override;
     uint32_t getState() override;
     bool recoverFromBusOff() override;
     int getNumRxFrames() override;
@@ -99,6 +101,11 @@ private:
     uint64_t _numTx;
     uint64_t _numTxErr;
     uint64_t _numRxOverruns;
+
+    // Fork changes (2026-12-10): only RX data and matched TX echoes contribute.
+    std::atomic<uint64_t> _busTimeNs{0};
+    std::atomic<unsigned> _activeFdBitrate{0};
+    void accountFrame(const BusMessage &message);
 
     QList<CandleApiTiming> _timings;
     QList<CandleApiTiming> _fdTimings;

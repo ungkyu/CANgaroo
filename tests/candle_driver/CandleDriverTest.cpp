@@ -33,6 +33,7 @@
 #include <QtTest>
 
 #include "core/BusMessage.h"
+#include "core/CanBusLoad.h"
 #include "core/MeasurementInterface.h"
 #include "driver/CandleApiDriver/CandleApiInterface.h"
 #include "driver/CandleApiDriver/CandleSharedDevice.h"
@@ -214,6 +215,9 @@ private slots:
     void transmitsFrames();
     void receivesFrames_data();
     void receivesFrames();
+    // Fork changes (2026-12-10): bus occupancy and failed/unconfirmed TX accounting.
+    void busLoadCountsOnlyObservedFrames();
+    void busLoadUsesFdPhaseRates();
     void elmueListenOnlyNeverSends();
     void reportsDeviceOverflow();
 
@@ -430,6 +434,7 @@ void CandleDriverTest::transmitsFrames()
     Rig rig(fw);
     rig.open();
     rig[0].sendMessage(toMessage(frame));
+    QCOMPARE(rig[0].getNumBits(), 0u); // USB acceptance alone is not observed TX.
     const QList<BusMessage> msgs = rig.pump();
 
     QCOMPARE(rig.dev.transmitted(0).size(), 1);
@@ -449,6 +454,13 @@ void CandleDriverTest::transmitsFrames()
     QCOMPARE(msgs.first().getId(), frame.id);
     QCOMPARE(rig[0].getNumTxFrames(), 1);
     QCOMPARE(rig[0].getNumTxErrors(), 0);
+    QVERIFY(rig[0].getNumBits() > 0);
+    QVERIFY(rig[0].getBusTimeNs().value() > 0);
+    const auto bits = rig[0].getNumBits();
+    const auto time = rig[0].getBusTimeNs();
+    QVERIFY(rig.pump(0, 20).isEmpty());
+    QCOMPARE(rig[0].getNumBits(), bits);
+    QCOMPARE(rig[0].getBusTimeNs(), time);
 }
 
 void CandleDriverTest::receivesFrames_data()
@@ -466,6 +478,8 @@ void CandleDriverTest::receivesFrames()
     rig.open();
     rig.dev.receiveBusFrame(0, frame);
     const QList<BusMessage> msgs = rig.pump();
+    QVERIFY(rig[0].getNumBits() > 0);
+    QVERIFY(rig[0].getBusTimeNs().value() > 0);
 
     QCOMPARE(msgs.size(), 1);
     const BusMessage &msg = msgs.first();
@@ -479,6 +493,77 @@ void CandleDriverTest::receivesFrames()
     if (!frame.rtr)
         QCOMPARE(payload(msg), frame.data);
     QCOMPARE(rig[0].getNumRxFrames(), 1);
+}
+
+void CandleDriverTest::busLoadCountsOnlyObservedFrames()
+{
+    Rig rig(Fw::CandleLightF072);
+    rig.open();
+    const Frame frame{.id = 0x123, .dlc = 8, .data = counting(8)};
+    rig[0].sendMessage(toMessage(frame));
+    QCOMPARE(rig[0].getNumBits(), 0u);
+    QCOMPARE(rig[0].getBusTimeNs().value(), 0u);
+    QCOMPARE(rig.pump().size(), 1);
+    const auto bits = rig[0].getNumBits();
+    const auto duration = rig[0].getBusTimeNs().value();
+    QCOMPARE(bits, 133u);
+    QCOMPARE(duration, 266000u);
+    rig.dev.setErrorCounters(0, 100, 0);
+    const auto errors = rig.pump();
+    QVERIFY(!errors.isEmpty());
+    QVERIFY(errors.first().isErrorFrame());
+    QCOMPARE(rig[0].getNumBits(), bits);
+    QCOMPARE(rig[0].getBusTimeNs().value(), duration);
+    rig[0].resetStatistics();
+    QCOMPARE(rig[0].getNumBits(), 0u);
+    QCOMPARE(rig[0].getBusTimeNs().value(), 0u);
+    rig.dev.receiveBusFrame(0, frame);
+    QCOMPARE(rig.pump().size(), 1);
+    QCOMPARE(rig[0].getNumBits(), bits);
+    QCOMPARE(rig[0].getBusTimeNs().value(), duration);
+    rig[0].close();
+    rig[0].sendMessage(toMessage(frame)); // Failed USB write must add no occupancy.
+    QCOMPARE(rig[0].getNumBits(), bits);
+    QCOMPARE(rig[0].getBusTimeNs().value(), duration);
+    rig.open();
+    QCOMPARE(rig[0].getNumBits(), 0u);
+    QCOMPARE(rig[0].getBusTimeNs().value(), 0u);
+}
+
+void CandleDriverTest::busLoadUsesFdPhaseRates()
+{
+    const auto fd = toMessage(Frame{.id = 0x123, .fd = true, .brs = true, .dlc = 15, .data = counting(64)});
+    const auto brsTime = CanBusLoad::durationNs(fd, 500000, 2000000);
+    QVERIFY(brsTime);
+    QVERIFY(*brsTime < CanBusLoad::durationNs(fd, 500000, 500000).value());
+    QVERIFY(*brsTime > CanBusLoad::durationNs(fd, 2000000, 2000000).value());
+    QVERIFY(!CanBusLoad::durationNs(fd, 0, 2000000));
+    QVERIFY(!CanBusLoad::durationNs(fd, 500000, 0));
+    BusMessage noBrs = fd; noBrs.setBRS(false);
+    QCOMPARE(CanBusLoad::durationNs(noBrs, 500000, 2000000), CanBusLoad::durationNs(noBrs, 500000, 0));
+    BusMessage rtr; rtr.setRTR(true); rtr.setLength(8);
+    QCOMPARE(CanBusLoad::durationNs(rtr, 500000, 0).value(), 112000u);
+    BusMessage err; err.setErrorFlag(BusError::Ack);
+    QCOMPARE(CanBusLoad::durationNs(err, 500000, 0).value(), 0u);
+    QCOMPARE(CanBusLoad::percent(10000000, 0, 1000), 1.0);
+    QCOMPARE(CanBusLoad::percent(2000000000, 0, 1000), 100.0);
+    QCOMPARE(CanBusLoad::percent(0, 10000000, 1000), 0.0); // reset
+    QCOMPARE(CanBusLoad::percent(10000000, 0, 0), 0.0);
+    Rig rig(Fw::ElmueG431);
+    rig.open();
+    rig[0].sendMessage(fd);
+    QCOMPARE(rig.pump().size(), 1);
+    QCOMPARE(rig[0].getBusTimeNs(), brsTime);
+    rig[0].close();
+    auto automatic = rig.config();
+    automatic.setFdBitrate(0);
+    rig.open(0, automatic);
+    const auto appliedTiming = rig.dev.dataTiming(0);
+    QVERIFY(appliedTiming);
+    const auto appliedRate = unsigned(qRound(rateOf(*appliedTiming, rig.dev.clockHz()).first));
+    rig[0].sendMessage(fd);
+    QCOMPARE(rig.pump().size(), 1);
+    QCOMPARE(rig[0].getBusTimeNs(), CanBusLoad::durationNs(fd, 500000, appliedRate));
 }
 
 // Elmue drops a frame in bus monitoring mode without an echo: it must never
@@ -497,6 +582,8 @@ void CandleDriverTest::elmueListenOnlyNeverSends()
     QVERIFY(rig.dev.transmitted(0).isEmpty());
     QVERIFY(msgs.isEmpty());
     QCOMPARE(rig[0].getNumTxFrames(), 0);
+    QCOMPARE(rig[0].getNumBits(), 0u);
+    QCOMPARE(rig[0].getBusTimeNs().value(), 0u);
 }
 
 // GS_CAN_FLAG_OVERFLOW: the device lost frames before this one.

@@ -472,3 +472,21 @@ Missing initialization access, XL configuration errors, and FD sample points tha
 - Keep the rebased result on a separate review branch. No force push replacing published develop commit IDs was performed. Build outputs produced while on integration refer to the integrated code.
 - Integrated Release build succeeded (exit 0), log: `build/upstream-rebase-build.log`. Passed DBC 39, Candle timing 22, Vector timing 16, Tx Generator list 4, Live Edit 5, Signal List 5, Signal Panel 6, BLF 7 and Python engine 6 tests, including each suite's initialization/cleanup. Results: `build/tests/rebase-*-results.txt`. Qt deprecation/offscreen warnings remain; physical communication and full manual GUI validation were not performed.
 - Upstream CandleDriverTest simulated gs_usb tests also passed: 287 passed / 0 failed. Across 10 test executables: 397 passed / 0 failed, including initialization/cleanup. Results: `build/tests/rebase-candle_driver-results.txt`. Commit validation notes and the additional regression test as `test: validate upstream rebase integration` and push integration/upstream-20261210.
+
+## 23. FIX-001: Candlelight bus-load display (2026-12-10)
+
+- Working branch: `integration/upstream-20261210`. Account for observed RX frames and matched TX echoes in CandleApiInterface. Previously CAN traffic did not update its accumulated bits, leaving Load at zero.
+- Do not count USB submission itself. Failed writes, transmissions without echoes, unmatched echoes and error/overflow notifications do not add normal-frame occupancy. Never count the same TX at both submission and echo.
+- For CAN FD+BRS, charge arbitration and ACK/EOF overhead at nominal bitrate and the estimated remaining data phase at the actually applied FD data bitrate, including automatic timing selection. Without BRS use nominal bitrate throughout. RTR DLC does not contribute data bytes.
+- This is an estimate using approximate overhead/stuffing. Unreported errors/retries and USB reception losses cannot be reconstructed. Firmware may echo TX before actual ACK, so this is not a guarantee of measured physical bus occupancy.
+- CAN Bus Interface Status updates Load (%) from occupancy deltas about every 500ms, bounded to 0–100%. Drivers without occupancy support retain their existing calculation. The separate Graph Bus Load calculation is outside this change.
+- Reset bits/occupancy on measurement open and Clear statistics. Rebaseline after Clear and handle counter decreases without unsigned underflow causing a 100% spike. Do not change transmission scheduling, bit timing or TX-error counting behavior.
+
+### TX-error inquiry findings
+
+- TX errors are not the CAN controller TEC. They increment when the shared USB write lock exceeds 200ms, a USB transmission fails (including the 150ms frame-write wait), or the pending TX echo queue exceeds 256 entries. The counter alone cannot distinguish these paths; default logging does not record each failure reason.
+- Add messages one by one or increase intervals to isolate conditions. Correlate ACK/Bit/Stuff/CRC/BusOff events and RX overruns in Trace. Error-frame availability depends on firmware support.
+- Verify actual reception using another interface. Check an ACK-capable peer, matching nominal/data bitrate and sample point settings, termination/wiring and direct USB/cable conditions. Do not attribute the cause to a particular USB2CANFDV2 firmware version without evidence.
+- No diagnostic/per-reason logging feature was added for this inquiry.
+- References: https://github.com/candle-usb/candleLight_fw/blob/master/README.md (echo limitations), https://docs.kernel.org/networking/can.html (error frames/bus state).
+- Validation: CandleDriverTest 289 passed / 0 failed including initialization/cleanup. Cover RX/TX single counting, exclusion of unconfirmed/failed/error events, RTR, FD BRS phase rates/automatic selection, reset/open and percentage limits/counter decreases. Results: `build/tests/candle-bus-load-results.txt`. Standard Release EXE build succeeded (exit 0), log: `build/candle-bus-load-build.log`. Physical USB2CANFDV2 and full manual GUI validation were not performed. Commit title: `fix: report Candlelight bus load with CAN FD rate correction`. Remote branch: `integration/upstream-20261210`. Check Git history for the actual commit ID and push status.

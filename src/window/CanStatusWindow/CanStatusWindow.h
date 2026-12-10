@@ -76,6 +76,8 @@ private:
     struct InterfaceStats {
         uint64_t lastBits;
         qint64 lastTime;
+        // Fork changes (2026-12-10): rate-aware adapter occupancy where provided.
+        std::optional<uint64_t> lastBusTimeNs;
     };
     struct InterfaceRow {
         BusInterface *intf;

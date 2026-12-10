@@ -22,6 +22,8 @@
 
 
 #include "CanStatusWindow.h"
+// Fork changes (2026-12-10): use adapter occupancy estimates for FD bus load.
+#include "core/CanBusLoad.h"
 #include "ui_CanStatusWindow.h"
 
 #include <QDateTime>
@@ -103,6 +105,8 @@ void CanStatusWindow::retranslateUi()
         for (size_t i = 0; i < row.stats.size(); ++i)
         {
             row.stats[i]->setText(column_name, statLabel(static_cast<Stat>(i)));
+            if (static_cast<Stat>(i) == Stat::BusLoad)
+                row.stats[i]->setToolTip(column_value, tr("Estimated from observed frames; unobserved errors and retransmissions are not included."));
         }
     }
 }
@@ -147,6 +151,8 @@ void CanStatusWindow::beginMeasurement()
         {
             row.stats[i] = new QTreeWidgetItem(row.node);
             row.stats[i]->setText(column_name, statLabel(static_cast<Stat>(i)));
+            if (static_cast<Stat>(i) == Stat::BusLoad)
+                row.stats[i]->setToolTip(column_value, tr("Estimated from observed frames; unobserved errors and retransmissions are not included."));
         }
         _rows.append(row);
     }
@@ -178,6 +184,7 @@ void CanStatusWindow::clearStatistics()
             intf->updateStatistics();
         }
     }
+    _lastStats.clear(); // Rebaseline after reset instead of unsigned subtraction underflow.
     update();
 }
 
@@ -265,15 +272,19 @@ void CanStatusWindow::update()
         // Calculate Bus Load (%)
         qint64 now = QDateTime::currentMSecsSinceEpoch();
         uint64_t currentBits = intf->getNumBits();
+        const auto busTimeNs = intf->getBusTimeNs();
         if (_lastStats.contains(intf)) {
             InterfaceStats &ls = _lastStats[intf];
             qint64 dt = now - ls.lastTime;
             if (dt >= 500) { // Update load every ~500ms for stability
-                uint64_t dbits = currentBits - ls.lastBits;
+                uint64_t dbits = currentBits >= ls.lastBits ? currentBits - ls.lastBits : 0;
                 // value(key, default) would evaluate getBitrate() (a netlink query) on every tick
                 const auto effective = _effectiveBitrates.constFind(intf);
                 unsigned bitrate = (effective != _effectiveBitrates.constEnd()) ? effective.value() : intf->getBitrate();
-                if (bitrate > 0) {
+                if (busTimeNs && ls.lastBusTimeNs) {
+                    const double load = CanBusLoad::percent(*busTimeNs, *ls.lastBusTimeNs, dt);
+                    setStat(row, Stat::BusLoad, QString("%1%").arg(load, 0, 'f', 1));
+                } else if (bitrate > 0) {
                     double load = static_cast<double>(dbits) * 1000.0 / static_cast<double>(bitrate) / static_cast<double>(dt) * 100.0;
                     if (load > 100.0) load = 100.0;
                     setStat(row, Stat::BusLoad, QString("%1%").arg(load, 0, 'f', 1));
@@ -282,9 +293,10 @@ void CanStatusWindow::update()
                 }
                 ls.lastBits = currentBits;
                 ls.lastTime = now;
+                ls.lastBusTimeNs = busTimeNs;
             }
         } else {
-            _lastStats[intf] = { currentBits, now };
+            _lastStats[intf] = { currentBits, now, busTimeNs };
             setStat(row, Stat::BusLoad, "0.0%");
         }
         setStat(row, Stat::Bits, QString::number(currentBits));

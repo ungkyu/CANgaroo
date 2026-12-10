@@ -20,6 +20,8 @@
 */
 
 #include "CandleApiInterface.h"
+// Fork changes (2026-12-10): observed-frame bus load, including FD phase rates.
+#include "core/CanBusLoad.h"
 
 #include "core/Log.h"
 
@@ -492,6 +494,7 @@ bool CandleApiInterface::setDataBitTiming(uint32_t bitrate, uint32_t samplePoint
 void CandleApiInterface::open()
 {
     _isFdEnabled = false;
+    _activeFdBitrate = 0;
     _getStateFailed = false;
 
     QMutexLocker devLock(&_sharedDev->openMutex);
@@ -594,6 +597,7 @@ void CandleApiInterface::open()
                 } else {
                     flags |= CANDLE_MODE_FD;
                     _isFdEnabled = true;
+                    _activeFdBitrate = fdBitrate;
                     // Let the firmware derive the transmitter delay compensation
                     // from the data bit timing; matters for fast data phases.
                     if ((caps.feature & CANDLE_FEATURE_TDC)
@@ -611,6 +615,7 @@ void CandleApiInterface::open()
     _numTx = 0;
     _numTxErr = 0;
     _numRxOverruns = 0;
+    resetStatistics();
     {
         // Starting the channel discards anything still queued on the device
         QMutexLocker lock(&_txMutex);
@@ -839,6 +844,7 @@ bool CandleApiInterface::readMessage(QList<BusMessage> &msglist, unsigned int ti
         _numTx++;
         txMsg.setInterfaceId(getId());
         txMsg.setTimestamp_us(frameTs_us);
+        accountFrame(txMsg);
         msglist.append(txMsg);
         return true;
     }
@@ -894,6 +900,7 @@ bool CandleApiInterface::readMessage(QList<BusMessage> &msglist, unsigned int ti
     }
 
     msg.setTimestamp_us(frameTs_us);
+    accountFrame(msg);
     msglist.append(msg);
     return true;
 }
@@ -901,6 +908,29 @@ bool CandleApiInterface::readMessage(QList<BusMessage> &msglist, unsigned int ti
 bool CandleApiInterface::updateStatistics()
 {
     return true;
+}
+
+void CandleApiInterface::accountFrame(const BusMessage &message)
+{
+    if (message.isErrorFrame()) return;
+    // Preserve the Bits row, but do not count RTR's requested DLC as payload.
+    BusMessage counted = message;
+    if (counted.isRTR()) counted.setLength(0);
+    addFrameBits(counted);
+    if (const auto duration = CanBusLoad::durationNs(message, _settings.bitrate(), _activeFdBitrate.load()))
+        _busTimeNs.fetch_add(*duration, std::memory_order_relaxed);
+}
+
+void CandleApiInterface::resetStatistics()
+{
+    BusInterface::resetStatistics();
+    _busTimeNs.store(0, std::memory_order_relaxed);
+}
+
+std::optional<uint64_t> CandleApiInterface::getBusTimeNs() const
+{
+    if (!_settings.bitrate() || (_isFdEnabled && !_activeFdBitrate.load())) return std::nullopt;
+    return _busTimeNs.load(std::memory_order_relaxed);
 }
 
 uint32_t CandleApiInterface::getState()

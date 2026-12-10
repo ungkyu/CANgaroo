@@ -205,6 +205,10 @@ public:
     /// Accumulated bit count; used to calculate bus load percentage.
     virtual uint64_t getNumBits();
 
+    // Fork changes (2026-12-10): optional rate-aware occupancy for CAN FD statistics.
+    // Nanoseconds accumulated since reset; absence retains legacy bit-rate fallback.
+    virtual std::optional<uint64_t> getBusTimeNs() const { return std::nullopt; }
+
     /// Add the bit count of @p msg to the running total (called after TX/RX).
     void addFrameBits(const BusMessage &msg);
 

@@ -483,3 +483,21 @@ windeployqt 실행 시 Direct3D 12 관련 `dxcompiler.dll`, `dxil.dll` 탐색 �
 - rebase 결과는 검토용 별도 브랜치에 보관한다. 공개된 develop의 커밋 ID를 교체하는 force push는 수행하지 않았다. integration 브랜치에 전환한 상태에서 생성된 build 산출물은 통합 코드 기준이다.
 - 통합 Release 빌드 성공(종료 코드 0), 로그: `build/upstream-rebase-build.log`. DBC 39, Candle timing 22, Vector timing 16, Tx Generator list 4, Live Edit 5, Signal List 5, Signal Panel 6, BLF 7, Python engine 6개 통과(각 테스트의 초기화·종료 포함). 결과: `build/tests/rebase-*-results.txt`. Qt deprecated 경고와 offscreen 환경 경고는 남아 있으며 실장비 통신·전체 GUI 수동 검증은 수행하지 않았다.
 - 원본 CandleDriverTest 가상 gs_usb 장치 테스트도 287 passed / 0 failed. 전체 10개 테스트 실행 파일에서 총 397 passed / 0 failed(초기화·종료 포함). 결과: `build/tests/rebase-candle_driver-results.txt`. 검증 결과와 추가 회귀 테스트는 `test: validate upstream rebase integration`으로 커밋하고 integration/upstream-20261210에 push한다.
+
+## 23. FIX-001: Candlelight 버스 사용량 표시 (2026-12-10)
+
+- 작업 브랜치: `integration/upstream-20261210`. CandleApiInterface의 관측된 RX와 내용이 일치하는 TX echo에서만 Bits 및 버스 점유시간을 누적하도록 수정했다. 기존에는 CAN 프레임을 수신해도 누적 비트를 갱신하지 않아 Load가 0%로 남을 수 있었다.
+- USB 쓰기 요청 직후에는 집계하지 않는다. 실패한 쓰기, echo가 없는 전송, 매칭되지 않은 echo 및 오류/overflow 알림은 정상 프레임 사용량에 추가하지 않는다. 동일 TX를 send와 echo에서 중복 집계하지 않는다.
+- CAN FD+BRS는 arbitration과 ACK/EOF 등을 명목 bitrate로, 나머지 추정 데이터 구간을 실제 적용된 FD data bitrate로 환산한다. FD 속도 자동 선택도 반영한다. BRS가 없으면 전체를 명목 bitrate로 계산한다. RTR은 요청한 DLC를 실제 데이터 바이트로 더하지 않는다.
+- 사용량은 프레임 오버헤드와 stuffing을 근사한 참고값이다. 어댑터가 보고하지 않는 오류/재전송이나 USB 수신 손실은 포함할 수 없다. 펌웨어의 TX echo가 실제 ACK 이전에 나올 수도 있어 물리 버스의 실측 점유율을 보장하지 않는다.
+- CAN Bus Interface Status의 Load (%)는 약 500ms 단위 점유시간 증분으로 계산하고 0~100% 범위를 사용한다. 해당 점유시간을 제공하지 않는 다른 드라이버는 기존 계산을 유지한다. Graph의 별도 Bus Load 계산은 이번 변경 대상이 아니다.
+- 새 측정/open 및 Clear 통계에서 누적 비트·점유시간을 초기화한다. Clear 후 비교 기준을 재설정하고 카운터 감소 시 unsigned 차감으로 100%가 표시되는 것을 방지했다. 기본 송신 주기·타이밍·TX error 집계 동작은 변경하지 않았다.
+
+### TX error에 대한 문의 확인
+
+- 현재 TX error는 CAN 컨트롤러의 TEC 값이 아니다. `sendMessage`의 공유 USB write 잠금 200ms 초과, USB 전송 실패(프레임 쓰기 대기 제한 150ms 포함), TX echo 대기열 256개 초과에서 증가한다. 숫자만으로 세 원인을 분리할 수 없고 현재 기본 로그에도 이 분기별 원인 기록이 없다.
+- 메시지를 하나씩 추가하거나 주기를 늘려 발생 조건을 비교한다. Trace에서 ACK/Bit/Stuff/CRC/BusOff 오류와 RX Overrun이 같은 시점에 증가하는지 확인한다. 단, 펌웨어의 오류 보고 지원에 따라 오류 프레임이 없을 수도 있다.
+- 별도 수신 장치로 실제 송신 수신 여부를 비교한다. ACK 가능한 상대 노드, 양쪽 nominal/data bitrate·sample point, 종단/배선, USB 직결·케이블 조건을 확인한다. 특정 USB2CANFDV2 펌웨어 버전의 원인으로 확정하지 않는다.
+- 이 문의를 위한 원인별 로그/진단 기능 추가는 수행하지 않았다.
+- 참고: https://github.com/candle-usb/candleLight_fw/blob/master/README.md (echo 제한), https://docs.kernel.org/networking/can.html (오류 프레임/버스 상태).
+- 검증: CandleDriverTest 289 passed / 0 failed(초기화·종료 포함). RX/TX 단일 집계, echo 없는 전송/실패/오류 제외, RTR, FD BRS 속도 분리·자동 선택, 통계 reset/open 및 사용량 상한/카운터 감소를 검증했다. 결과: `build/tests/candle-bus-load-results.txt`. 표준 Release EXE 빌드 성공(종료 코드 0), 로그: `build/candle-bus-load-build.log`. 실제 USB2CANFDV2 장치·전체 GUI 수동 검증은 수행하지 않았다. 커밋 제목: `fix: report Candlelight bus load with CAN FD rate correction`. 원격 브랜치: `integration/upstream-20261210`. 실제 커밋 ID와 push 상태는 Git 이력으로 확인한다.
