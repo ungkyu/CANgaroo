@@ -3,7 +3,7 @@
 이 문서는 CANgaroo의 Windows 빌드 환경, 설정 과정, 실행 확인 범위와 앞으로 추가할 기능을 관리한다. 환경이나 기능이 바뀌면 관련 절차와 검증 결과를 함께 갱신한다.
 
 - 최초 작성: 2026-11-08
-- 마지막 갱신: 2026-11-10
+- 마지막 갱신: 2026-12-10
 - 작업 저장소: `E:\MyWorkspaces\CANgaroo`
 - 현재 브랜치: `develop` (최초 작업 브랜치 `build/qt-20261108`은 `master`에서 생성)
 - 빌드 대상: Windows x64 / Qt 6.12.0 / MinGW / Release
@@ -457,3 +457,17 @@ windeployqt 실행 시 Direct3D 12 관련 `dxcompiler.dll`, `dxil.dll` 탐색 �
 - 테스트 로그: `build/tests/tx-signal-panel-results.txt`. 앱 빌드 로그: `build/tx-signal-panel-build.log`. offscreen 폰트/size hint 경고는 있었으며 실제 장비 송신과 전체 앱 수동 GUI 검증은 별도로 필요하다.
 - 커밋 제목: `feat: add multi-message live signal panel`. 실제 커밋 ID와 원격 동기화 상태는 Git에서 확인한다.
 - 기본 `build/qt-mingw-release/bin/cangaroo.exe` Release 컴파일/링크 완료.
+
+## 21. FEAT-008: BLF 파일 Replay 지원 (2026-12-10)
+
+- Replay의 Load 파일 선택 목록에 Vector BLF (`*.blf`)를 추가했다. 로딩 후 BLF의 CAN1/CAN2 등 채널을 송신 인터페이스에 매핑하고 Play를 누른다. 기존 속도 조절, RX/TX 필터, 반복 재생, 측정 연동 Autoplay 설정을 사용한다.
+- 파일을 여는 동작만으로 송신하지 않는다. Play 또는 기존 Autoplay의 측정 시작 시점부터 재생한다. 실제 송신에는 열린 인터페이스와 올바른 CAN/CAN FD 설정이 필요하다. 오류 프레임은 읽어서 표시하지만 기존 Replay 정책에 따라 장치로 송신하지 않는다.
+- 별도 Python 런타임 패키지 없이 C++ `BlfReader`로 읽는다. 비압축 및 zlib 압축 컨테이너, 컨테이너 경계를 넘는 객체, 객체 헤더 v1/v2와 10µs/ns 타임스탬프를 지원한다.
+- CAN_MESSAGE(1), CAN_MESSAGE2(86), CAN_ERROR_EXT(73), CAN_FD_MESSAGE(100), CAN_FD_MESSAGE_64(101)를 지원한다. 표준/확장 ID, RTR, RX/TX, FD/BRS/ESI, 최대 64바이트 데이터 및 원본 1-based 채널을 유지한다. 타임스탬프는 파일 시작 기준 상대 시간으로 읽고 마이크로초 단위로 변환하며 시간순으로 안정 정렬한다.
+- CAN 이외의 이벤트는 건너뛴다. 모든 BLF 객체/압축 방식의 지원을 의미하지 않는다. 잘린 파일, 잘못된 크기/압축/DLC 등은 오류를 표시하고 부분 데이터 재생을 막는다. 객체·컨테이너당 64MiB 상한을 적용한다. 전체 메시지는 기존 Replay처럼 메모리에 보관하므로 대용량 파일의 메모리 사용은 별도 고려가 필요하다.
+- zlib 헤더/링크 라이브러리가 빌드 의존성으로 추가됐다. 현재 MinGW 키트의 zlib 1.2.13으로 빌드되며 추가 zlib DLL 의존성은 발생하지 않았다. README, THIRD_PARTY_NOTICES 및 LICENSES/Zlib.txt에 관련 내용을 추가했다. EXE 배포 정책은 변경하지 않는다.
+- python-can 4.6.1은 형식 참고 및 테스트 파일 생성에만 사용했다. `.deps/blf-test` 설치 패키지는 Git 제외이며 앱 실행에는 필요하지 않다. 생성 스크립트와 합성 BLF fixture는 tests/blf_reader에 보관한다.
+- BlfReaderTest: 7 passed / 0 failed (초기화·종료 포함). 외부 python-can 생성 파일, 비압축/압축, 다중 채널, FD, RTR, 오류, 컨테이너 분할, 시간 단위, 잘못된 입력을 검증했다. 결과: `build/tests/blf-reader-results.txt`.
+- 표준 Release EXE 빌드 완료: `build/qt-mingw-release/bin/cangaroo.exe`; 로그: `build/blf-replay-build.log`. 사용자 실파일, 전체 GUI 수동 조작 및 실장비 송신 검증은 아직 수행하지 않았다.
+- 커밋 제목: `feat: add BLF trace replay support`. 실제 커밋 ID 및 원격 반영 여부는 Git 이력으로 확인한다.
+- 빌드 로그에는 기존 src.pro의 Windows pybind11 경로 자동 조회 명령에서 Python SyntaxError가 출력된다. build-qt.ps1이 pybind11/Python include 경로와 링크 라이브러리를 명시적으로 제공하므로 qmake 및 make는 종료 코드 0으로 완료됐다. 해당 자동 조회 명령의 정리는 이번 BLF 변경 범위에 포함하지 않았다.

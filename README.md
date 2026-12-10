@@ -32,7 +32,7 @@
 *   **GPIO Control**: Configure digital lines as inputs or outputs, switch outputs and watch input levels and analog values live on aio_usb and GrIP devices.
 *   **CAN Gateway**: Forward messages between two CAN interfaces with configurable per-message filter rules. Active during a running measurement.
 *   **LIN Control**: Send LIN Sleep/Wakeup commands, switch schedule tables, and issue LIN diagnostic requests and responses (slave node) on LIN-capable interfaces directly from the UI.
-*   **Trace Replay**: Replay captured CAN logs (Vector ASC, candump, PCAP, and PCAPng formats) with adjustable speed, per-message RX/TX direction filtering, channel mapping to live interfaces, and optional autoplay with the measurement. Supports classic CAN, CAN-FD, RTR, and error frames.
+*   **Trace Replay**: Replay captured CAN logs (Vector ASC, BLF, candump, PCAP, and PCAPng formats) with adjustable speed, per-message RX/TX direction filtering, channel mapping to live interfaces, and optional autoplay with the measurement. Supports classic CAN, CAN-FD, RTR, and error frames. BLF reads uncompressed/zlib containers and CAN objects 1/73/86/100/101; other event types are skipped.
 *   **Multiple Export Formats**: Save traces as Vector ASC, Vector MDF4, Linux candump, PCAP, or PCAPng (Wireshark-compatible).
 *   **Modern Workspace**: A clean, dockable userinterface optimized for multi-monitor setups.
 
@@ -56,6 +56,9 @@
 | **Fedora** | `sudo dnf install gcc-c++ make qt6-qtbase-devel qt6-qtcharts-devel qt6-qtserialport-devel qt6-qtserialbus-devel qt6-qtsvg-devel qt6-qttools-devel libnl3-devel libusb1-devel python3-devel pybind11-devel pkgconfig` |
 | **Arch Linux** | `sudo pacman -S base-devel qt6-base qt6-charts qt6-serialport qt6-serialbus qt6-svg qt6-tools libnl libusb python pybind11 pkgconf` |
 
+BLF replay requires zlib development headers and a link library (`zlib1g-dev` on Debian/Ubuntu, `zlib-devel` on Fedora, `zlib` on Arch). The configured Windows MinGW kit already provides these; no additional Python package is needed for replay.
+
+<!-- Fork changes (2026-12-10): BLF replay and zlib build dependency. -->
 #### Build:
 
 ```bash

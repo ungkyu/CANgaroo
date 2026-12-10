@@ -17,6 +17,8 @@
   along with cangaroo.  If not, see <http://www.gnu.org/licenses/>.
 */
 #include "ReplayWindow.h"
+// Fork changes (2026-12-10): load BLF in the existing replay workflow.
+#include "core/BlfReader.h"
 
 #include <QVBoxLayout>
 #include <QHBoxLayout>
@@ -173,7 +175,7 @@ void ReplayWindow::onLoadClicked()
 {
     QString filename = QFileDialog::getOpenFileName(this, tr("Load Trace File"),
                                                     _traceFilePath,
-                                                    tr("All Supported (*.asc *.candump *.pcap *.pcapng);;Vector ASC (*.asc);;Linux candump (*.candump);;PCAP (*.pcap);;PCAPng (*.pcapng);;All Files (*)"));
+                                                    tr("All Supported (*.asc *.blf *.candump *.pcap *.pcapng);;Vector BLF (*.blf);;Vector ASC (*.asc);;Linux candump (*.candump);;PCAP (*.pcap);;PCAPng (*.pcapng);;All Files (*)"));
     if (filename.isEmpty())
     {
         return;
@@ -183,7 +185,7 @@ void ReplayWindow::onLoadClicked()
 
 void ReplayWindow::loadTraceFile(const QString &filename)
 {
-    bool isBinary = filename.endsWith(".pcap", Qt::CaseInsensitive) || filename.endsWith(".pcapng", Qt::CaseInsensitive);
+    bool isBinary = filename.endsWith(".blf", Qt::CaseInsensitive) || filename.endsWith(".pcap", Qt::CaseInsensitive) || filename.endsWith(".pcapng", Qt::CaseInsensitive);
 
     QFile file(filename);
     if (!file.open(isBinary ? QIODevice::ReadOnly : (QIODevice::ReadOnly | QIODevice::Text)))
@@ -199,7 +201,17 @@ void ReplayWindow::loadTraceFile(const QString &filename)
     _timer->stop();
 
     bool ok = false;
-    if (filename.endsWith(".candump", Qt::CaseInsensitive))
+    QString parseError;
+    if (filename.endsWith(".blf", Qt::CaseInsensitive))
+    {
+        QVector<BlfReader::Frame> frames;
+        ok = BlfReader::read(file, frames, parseError);
+        for (const auto &frame : frames) {
+            _messages.append(frame.message);
+            _messageInterfaces.append(QStringLiteral("CAN%1").arg(frame.channel));
+        }
+    }
+    else if (filename.endsWith(".candump", Qt::CaseInsensitive))
     {
         ok = parseCanDump(file);
     }
@@ -219,7 +231,11 @@ void ReplayWindow::loadTraceFile(const QString &filename)
 
     if (!ok || _messages.isEmpty())
     {
-        _infoBox->setPlainText(tr("Error: Failed to parse trace file or file is empty."));
+        _infoBox->setPlainText(parseError.isEmpty() ? tr("Error: Failed to parse trace file or file is empty.") : tr("BLF error: %1").arg(parseError));
+        _messages.clear();
+        _messageInterfaces.clear();
+        _channelCombos.clear();
+        _btnStop->setEnabled(false);
         _btnPlay->setEnabled(false);
         _slider->setEnabled(false);
         _filterTree->clear();
