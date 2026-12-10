@@ -65,6 +65,7 @@ private:
     void populateInterfaceCombo(QComboBox *cb, BusInterfaceId selected = InvalidBusInterfaceId);
     void addRuleRow(const GatewayRule &rule);
     BusInterfaceId resolveInterfaceName(const QString &name) const;
+    QString configuredInterfaceLabel(BusInterfaceId id) const;
 
     Ui::GatewayWindow *ui;
     Backend           &_backend;

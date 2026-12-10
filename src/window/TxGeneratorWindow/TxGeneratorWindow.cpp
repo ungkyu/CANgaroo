@@ -289,12 +289,15 @@ void TxGeneratorWindow::resolveDbMessages()
 
 void TxGeneratorWindow::refreshInterfaces()
 {
+    // Fork changes (2026-12-11): enabled interfaces only; preserve valid selection.
+    const QVariant previous = ui->comboBoxInterface->currentData();
     ui->comboBoxInterface->blockSignals(true);
     ui->comboBoxInterface->clear();
 
     MeasurementSetup &setup = _backend.getSetup();
     for (auto *network : setup.getNetworks()) {
         for (auto *mi : network->interfaces()) {
+            if (!mi->isEnabled()) continue;
             BusInterfaceId ifid = mi->busInterface();
             BusInterface *intf = _backend.getInterfaceById(ifid);
             if (intf) {
@@ -303,9 +306,8 @@ void TxGeneratorWindow::refreshInterfaces()
             }
         }
     }
-    if (ui->comboBoxInterface->count() > 0 && ui->comboBoxInterface->currentIndex() == -1) {
-        ui->comboBoxInterface->setCurrentIndex(0);
-    }
+    if (previous.isValid())
+        ui->comboBoxInterface->setCurrentIndex(ui->comboBoxInterface->findData(previous));
     ui->comboBoxInterface->blockSignals(false);
 
     // Re-resolve interface names in case frames were loaded before the setup existed.
@@ -313,6 +315,8 @@ void TxGeneratorWindow::refreshInterfaces()
     // Re-resolve dbMsg links in case frames were loaded before the DBCs existed.
     resolveDbMessages();
     populateDbcMessages();
+    emit interfaceChanged(ui->comboBoxInterface->currentData().isValid()
+        ? static_cast<BusInterfaceId>(ui->comboBoxInterface->currentData().toUInt()) : InvalidBusInterfaceId);
 }
 
 void TxGeneratorWindow::populateDbcMessages()
@@ -322,6 +326,10 @@ void TxGeneratorWindow::populateDbcMessages()
     const QSignalBlocker signalSignals(ui->signalList);
     ui->treeAvailable->clear();
     QList<TxSignalMessageEntry> signalMessages;
+    if (!ui->comboBoxInterface->currentData().isValid()) {
+        ui->signalList->setMessages(signalMessages);
+        return;
+    }
 
     BusInterfaceId currentId = static_cast<BusInterfaceId>(ui->comboBoxInterface->currentData().toUInt());
     MeasurementSetup &setup = _backend.getSetup();
@@ -332,7 +340,7 @@ void TxGeneratorWindow::populateDbcMessages()
         // Let's find if this network is using our interface.
         bool interfaceMatches = false;
         for (auto *mi : network->interfaces()) {
-            if (mi->busInterface() == currentId) {
+            if (mi->isEnabled() && mi->busInterface() == currentId) {
                 interfaceMatches = true;
                 break;
             }
@@ -616,6 +624,7 @@ void TxGeneratorWindow::on_cbLayoutCompact_toggled(bool checked)
 
 void TxGeneratorWindow::on_btnAddToList_released()
 {
+    if (!ui->comboBoxInterface->currentData().isValid()) return;
     QList<CanDbMessage *> messages;
     if (ui->tabWidgetAvailable->currentWidget() == ui->tabSignalList) {
         messages = ui->signalList->selectedMessages();
@@ -657,6 +666,7 @@ void TxGeneratorWindow::on_btnAddToList_released()
 
 void TxGeneratorWindow::on_btnAddManual_released()
 {
+    if (!ui->comboBoxInterface->currentData().isValid()) return;
     bool ok;
     uint32_t id = ui->lineManualId->text().toUInt(&ok, 16);
     if (!ok) return;
@@ -800,7 +810,8 @@ void TxGeneratorWindow::on_comboBoxInterface_currentIndexChanged(int index)
 {
     (void)index;
     populateDbcMessages();
-    emit interfaceChanged(static_cast<BusInterfaceId>(ui->comboBoxInterface->currentData().toUInt()));
+    emit interfaceChanged(ui->comboBoxInterface->currentData().isValid()
+        ? static_cast<BusInterfaceId>(ui->comboBoxInterface->currentData().toUInt()) : InvalidBusInterfaceId);
 }
 
 void TxGeneratorWindow::on_treeAvailable_itemDoubleClicked(QTreeWidgetItem *item, int column)

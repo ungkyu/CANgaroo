@@ -2,7 +2,7 @@
 
 This document tracks CANgaroo's Windows build environment, setup, verification scope, and future features. Update procedures and verification results together when the environment or functionality changes.
 
-- Created / last updated: 2026-11-08 / 2026-12-10
+- Created / last updated: 2026-11-08 / 2026-12-11
 - Repository: `E:\MyWorkspaces\CANgaroo`
 - Current branch: `develop`; the initial `build/qt-20261108` branch was created from `master`.
 - Target: Windows x64 / Qt 6.12.0 / MinGW / Release
@@ -490,3 +490,16 @@ Missing initialization access, XL configuration errors, and FD sample points tha
 - No diagnostic/per-reason logging feature was added for this inquiry.
 - References: https://github.com/candle-usb/candleLight_fw/blob/master/README.md (echo limitations), https://docs.kernel.org/networking/can.html (error frames/bus state).
 - Validation: CandleDriverTest 289 passed / 0 failed including initialization/cleanup. Cover RX/TX single counting, exclusion of unconfirmed/failed/error events, RTR, FD BRS phase rates/automatic selection, reset/open and percentage limits/counter decreases. Results: `build/tests/candle-bus-load-results.txt`. Standard Release EXE build succeeded (exit 0), log: `build/candle-bus-load-build.log`. Physical USB2CANFDV2 and full manual GUI validation were not performed. Commit title: `fix: report Candlelight bus load with CAN FD rate correction`. Remote branch: `integration/upstream-20261210`. Check Git history for the actual commit ID and push status.
+
+## 24. FIX-002: Show only checked interfaces in runtime lists (2026-12-11)
+
+- Working branch: `integration/upstream-20261210`. Exclude unchecked interfaces and discovered-but-unconfigured adapters from CAN interface status and runtime interface selection.
+- Add MeasurementSetup::getEnabledBusInterfaces(): preserve setup order, omit duplicate IDs and InvalidBusInterfaceId. A device referenced by multiple networks is active when at least one reference is checked.
+- Status lists only enabled, present interfaces and uses enabled entries for effective bitrates. Rebuild immediately after setup/project changes; clear the tree when all are unchecked. Do not start periodic device statistics queries while measurement is stopped.
+- Filter Tx Generator, RawTx message editor, Replay output mappings and Gateway Source/Destination choices. Refresh open widgets when setup changes.
+- Preserve valid choices. If the selected adapter becomes disabled, clear the Tx Generator/RawTx/Gateway selection and reset Replay to Trace only. Never silently reroute to another enabled adapter. Reject DBC/Manual additions with an empty Tx Generator selection instead of interpreting it as interface ID 0.
+- Preserve registered transmission messages. Retain a disabled saved Gateway target's original ID/name for saving and restoring when checked again.
+- Keep setup device-add/selection and Hardware discovery lists intact so users can re-enable devices. Do not filter Backend's discovery inventory globally. Historical Trace filters and Graph signal lists are outside this runtime-combo change.
+- EnabledInterfacesTest: 9 passed / 0 failed including initialization/cleanup. Exercise actual status/Tx Generator/RawTx/Replay/Gateway widgets offscreen with fake adapters: checkbox changes, all unchecked, unconfigured devices, duplicate/invalid IDs, selection restoration, preventing implicit rerouting and Gateway target persistence. Results: `build/tests/enabled-interfaces-results.txt`.
+- The test backend creates no hardware or BusTrace, causing an unused Gateway connection warning; offscreen font warnings also occur. Actual transmission and full-application manual GUI validation were not performed.
+- Standard Release EXE build succeeded (exit 0). Log: `build/enabled-interfaces-build.log`. Commit title: `fix: hide unchecked interfaces from runtime selections`. Remote branch: `integration/upstream-20261210`. Check Git history for the actual commit ID and push status.

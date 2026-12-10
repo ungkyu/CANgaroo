@@ -88,8 +88,12 @@ RawTxWindow::RawTxWindow(QWidget *parent, Backend &backend)
     _comboInterface = new QComboBox(this);
     _comboInterface->setMinimumWidth(180);
     headerLayout->addWidget(_comboInterface);
+    connect(&_backend, &Backend::onSetupChanged, this, [this]() {
+        refreshInterfaceChoices(_slavedInterfaceId);
+    });
 
     connect(_comboInterface, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int) {
+        if (!_comboInterface->currentData().isValid()) return;
         BusInterfaceId id = static_cast<BusInterfaceId>(_comboInterface->currentData().toUInt());
         _slavedInterfaceId = id;
         emit interfaceSelected(id);
@@ -420,21 +424,15 @@ void RawTxWindow::onSignalValueChanged(int row, int col)
     _updatingSignals = false;
 }
 
-void RawTxWindow::setMessage(const BusMessage &msg, const QString &name, BusInterfaceId interfaceId, CanDbMessage *dbMsg)
+void RawTxWindow::refreshInterfaceChoices(BusInterfaceId interfaceId)
 {
-    _settingMessage = true;
-    this->setEnabled(true);
-    Q_UNUSED(name);
-
-    _slavedInterfaceId = interfaceId;
-    _currentDbMsg = dbMsg;
-
-    // Populate interface combo and select the current one
     _comboInterface->blockSignals(true);
     _comboInterface->clear();
     MeasurementSetup &setup = _backend.getSetup();
     for (auto *network : setup.getNetworks()) {
         for (auto *mi : network->interfaces()) {
+            // Fork changes (2026-12-11): unchecked interfaces are not selectable.
+            if (!mi->isEnabled()) continue;
             BusInterfaceId ifid = mi->busInterface();
             BusInterface *i = _backend.getInterfaceById(ifid);
             if (i) {
@@ -443,6 +441,7 @@ void RawTxWindow::setMessage(const BusMessage &msg, const QString &name, BusInte
             }
         }
     }
+    _comboInterface->setCurrentIndex(-1);
     for (int i = 0; i < _comboInterface->count(); ++i) {
         if (static_cast<BusInterfaceId>(_comboInterface->itemData(i).toUInt()) == interfaceId) {
             _comboInterface->setCurrentIndex(i);
@@ -450,6 +449,16 @@ void RawTxWindow::setMessage(const BusMessage &msg, const QString &name, BusInte
         }
     }
     _comboInterface->blockSignals(false);
+}
+
+void RawTxWindow::setMessage(const BusMessage &msg, const QString &name, BusInterfaceId interfaceId, CanDbMessage *dbMsg)
+{
+    _settingMessage = true;
+    this->setEnabled(true);
+    Q_UNUSED(name);
+    _slavedInterfaceId = interfaceId;
+    _currentDbMsg = dbMsg;
+    refreshInterfaceChoices(interfaceId);
 
     // Determine capabilities from interface
     BusInterface *intf = _backend.getInterfaceById(interfaceId);

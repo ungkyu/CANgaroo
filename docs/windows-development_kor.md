@@ -3,7 +3,7 @@
 이 문서는 CANgaroo의 Windows 빌드 환경, 설정 과정, 실행 확인 범위와 앞으로 추가할 기능을 관리한다. 환경이나 기능이 바뀌면 관련 절차와 검증 결과를 함께 갱신한다.
 
 - 최초 작성: 2026-11-08
-- 마지막 갱신: 2026-12-10
+- 마지막 갱신: 2026-12-11
 - 작업 저장소: `E:\MyWorkspaces\CANgaroo`
 - 현재 브랜치: `develop` (최초 작업 브랜치 `build/qt-20261108`은 `master`에서 생성)
 - 빌드 대상: Windows x64 / Qt 6.12.0 / MinGW / Release
@@ -501,3 +501,16 @@ windeployqt 실행 시 Direct3D 12 관련 `dxcompiler.dll`, `dxil.dll` 탐색 �
 - 이 문의를 위한 원인별 로그/진단 기능 추가는 수행하지 않았다.
 - 참고: https://github.com/candle-usb/candleLight_fw/blob/master/README.md (echo 제한), https://docs.kernel.org/networking/can.html (오류 프레임/버스 상태).
 - 검증: CandleDriverTest 289 passed / 0 failed(초기화·종료 포함). RX/TX 단일 집계, echo 없는 전송/실패/오류 제외, RTR, FD BRS 속도 분리·자동 선택, 통계 reset/open 및 사용량 상한/카운터 감소를 검증했다. 결과: `build/tests/candle-bus-load-results.txt`. 표준 Release EXE 빌드 성공(종료 코드 0), 로그: `build/candle-bus-load-build.log`. 실제 USB2CANFDV2 장치·전체 GUI 수동 검증은 수행하지 않았다. 커밋 제목: `fix: report Candlelight bus load with CAN FD rate correction`. 원격 브랜치: `integration/upstream-20261210`. 실제 커밋 ID와 push 상태는 Git 이력으로 확인한다.
+
+## 24. FIX-002: 체크한 인터페이스만 실행용 목록에 표시 (2026-12-11)
+
+- 작업 브랜치: `integration/upstream-20261210`. 설정에서 체크 해제한 인터페이스 및 설정에 등록하지 않은 검색 장치를 CAN 인터페이스 현황과 실행용 인터페이스 선택에서 제외한다.
+- MeasurementSetup::getEnabledBusInterfaces()로 활성 ID 목록을 제공한다. 설정 순서를 유지하고 중복 ID와 InvalidBusInterfaceId를 제외한다. 같은 장치가 여러 네트워크에서 참조되면 체크된 참조가 하나 이상 있을 때 활성 장치로 본다.
+- 현황 창: 활성·존재하는 장치만 표시하고 활성 항목만 사용량 기준 bitrate에 반영한다. 설정 적용/프로젝트 변경 후 즉시 목록을 재구성하고, 모두 해제하면 비운다. 측정 정지 중에는 주기적 장치 통계 조회를 시작하지 않는다.
+- Tx Generator, RawTx 메시지 편집, Replay 출력 매핑, Gateway의 Source/Destination 콤보에 체크된 장치만 표시한다. 설정 변경 신호로 이미 열린 창의 목록도 갱신한다.
+- 선택이 유효하면 유지한다. 선택한 장치가 해제되면 Tx Generator/RawTx/Gateway는 선택을 비우고, Replay는 Trace only로 돌아간다. 다른 활성 인터페이스로 송신 대상을 자동 변경하지 않는다. 빈 Tx Generator 선택으로 DBC/Manual 메시지를 추가해 interface ID 0을 사용하는 문제도 방지한다.
+- 기존 송신 메시지는 삭제하지 않는다. Gateway의 체크 해제된 저장 대상은 원래 ID/이름을 유지하여 저장하고 재체크 시 원래 선택으로 복구한다.
+- 설정의 장치 추가/선택 및 Hardware 장치 검색 목록은 유지한다. 체크 해제된 장치를 다시 설정할 수 있어야 하므로 Backend의 전체 검색 목록 자체를 필터하지 않는다. 과거 Trace의 인터페이스 필터 및 Graph 신호 목록은 이 실행용 콤보 변경 대상이 아니다.
+- EnabledInterfacesTest: 9 passed / 0 failed(초기화·종료 포함). 실제 위젯을 Qt offscreen 환경에서 가상 인터페이스와 연결하여 현황/Tx Generator/RawTx/Replay/Gateway, 체크 전환·모두 해제·미등록 장치·중복/잘못된 ID·재선택·암묵적 대상 변경 방지·Gateway 저장 대상을 검증했다. 결과: `build/tests/enabled-interfaces-results.txt`.
+- 테스트 Backend는 장비와 BusTrace를 생성하지 않아 Gateway 연결 경고가 있고, offscreen 글꼴 경고도 발생했다. 실제 송신 및 전체 앱 GUI 수동 검증은 수행하지 않았다.
+- 표준 Release EXE 빌드 성공(종료 코드 0). 로그: `build/enabled-interfaces-build.log`. 커밋 제목: `fix: hide unchecked interfaces from runtime selections`. 원격 브랜치: `integration/upstream-20261210`. 실제 커밋 ID와 push 상태는 Git 이력으로 확인한다.

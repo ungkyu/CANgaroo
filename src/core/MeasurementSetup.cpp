@@ -42,6 +42,20 @@ MeasurementSetup::~MeasurementSetup()
     qDeleteAll(_networks);
 }
 
+BusInterfaceIdList MeasurementSetup::getEnabledBusInterfaces() const
+{
+    // Fork changes (2026-12-11): unique enabled IDs, preserving setup order.
+    BusInterfaceIdList result;
+    for (auto *network : _networks) {
+        for (auto *mi : network->interfaces()) {
+            const auto id = mi->busInterface();
+            if (mi->isEnabled() && id != InvalidBusInterfaceId && !result.contains(id))
+                result.append(id);
+        }
+    }
+    return result;
+}
+
 void MeasurementSetup::clear()
 {
     qDeleteAll(_networks);

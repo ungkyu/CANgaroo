@@ -36,3 +36,4 @@ SUBDIRS += tx_signal_list
 SUBDIRS += tx_signal_panel
 # Fork changes (2026-12-10): BLF replay regression tests.
 SUBDIRS += blf_reader
+SUBDIRS += enabled_interfaces

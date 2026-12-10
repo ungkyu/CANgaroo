@@ -83,5 +83,6 @@ private:
     void updateDataGrid();
     void updateSignalTable();
     void populateDlcCombo(bool canfd);
+    void refreshInterfaceChoices(BusInterfaceId selected);
     int currentDlc() const;
 };

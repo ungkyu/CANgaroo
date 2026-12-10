@@ -86,6 +86,8 @@ CanStatusWindow::CanStatusWindow(QWidget *parent, Backend &backend) :
     connect(ui->treeWidget, &QWidget::customContextMenuRequested, this, &CanStatusWindow::showContextMenu);
     connect(&backend, &Backend::beginMeasurement, this, &CanStatusWindow::beginMeasurement);
     connect(&backend, &Backend::endMeasurement, this, &CanStatusWindow::endMeasurement);
+    // Fork changes (2026-12-11): rebuild immediately after applying checkbox changes.
+    connect(&backend, &Backend::onSetupChanged, this, &CanStatusWindow::beginMeasurement);
     connect(&backend, &Backend::onClearTraceRequested, this, &CanStatusWindow::clearStatistics);
     connect(_timer, &QTimer::timeout, this, &CanStatusWindow::update);
 }
@@ -121,6 +123,7 @@ void CanStatusWindow::beginMeasurement()
     // Build effective bitrate map: use LIN baud rate for LIN interfaces.
     for (MeasurementNetwork *network : backend().getSetup().getNetworks()) {
         for (MeasurementInterface *mi : network->interfaces()) {
+            if (!mi->isEnabled()) continue;
             BusInterface *intf = backend().getInterfaceById(mi->busInterface());
             if (!intf) continue;
             unsigned bitrate = (mi->busType() == BusType::LIN) ? mi->linBaudRate() : mi->bitrate();
@@ -130,7 +133,7 @@ void CanStatusWindow::beginMeasurement()
 
     QMap<CanDriver *, QTreeWidgetItem *> driverNodes;
 
-    for (auto ifid : backend().getInterfaceList()) {
+    for (auto ifid : backend().getSetup().getEnabledBusInterfaces()) {
         BusInterface *intf = backend().getInterfaceById(ifid);
         if (!intf) continue;
 
@@ -160,10 +163,11 @@ void CanStatusWindow::beginMeasurement()
     ui->treeWidget->expandAll();
     _stopTimer->stop();
     update();
-    if (!_timer->isActive())
+    if (backend().isMeasurementRunning() && !_timer->isActive())
     {
         _timer->start(100);
     }
+    if (!backend().isMeasurementRunning()) _timer->stop();
 }
 
 void CanStatusWindow::endMeasurement()
@@ -175,7 +179,7 @@ void CanStatusWindow::endMeasurement()
 void CanStatusWindow::clearStatistics()
 {
     // Reset statistics in all active interfaces
-    for (auto ifid : backend().getInterfaceList())
+    for (auto ifid : backend().getSetup().getEnabledBusInterfaces())
     {
         BusInterface *intf = backend().getInterfaceById(ifid);
         if (intf)

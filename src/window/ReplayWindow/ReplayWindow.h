@@ -105,6 +105,7 @@ private:
     bool parsePcap(QFile &file);
     bool parsePcapNg(QFile &file);
     void buildFilterTree();
+    void refreshOutputInterfaces();
     void updatePositionLabel();
     bool isMessageEnabled(int index) const;
     BusInterfaceId getMappedInterface(const QString &channel) const;

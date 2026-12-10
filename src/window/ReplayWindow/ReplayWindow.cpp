@@ -19,6 +19,9 @@
 #include "ReplayWindow.h"
 // Fork changes (2026-12-10): load BLF in the existing replay workflow.
 #include "core/BlfReader.h"
+// Fork changes (2026-12-11): output mappings follow enabled setup interfaces.
+#include "core/MeasurementSetup.h"
+#include <QSignalBlocker>
 
 #include <QVBoxLayout>
 #include <QHBoxLayout>
@@ -159,6 +162,7 @@ ReplayWindow::ReplayWindow(QWidget *parent, Backend &backend)
     connect(_filterTree, &QTreeWidget::itemChanged, this, &ReplayWindow::onFilterItemChanged);
     connect(_backend, &Backend::beginMeasurement, this, &ReplayWindow::onBeginMeasurement);
     connect(_backend, &Backend::endMeasurement, this, &ReplayWindow::onEndMeasurement);
+    connect(_backend, &Backend::onSetupChanged, this, &ReplayWindow::refreshOutputInterfaces);
 }
 
 void ReplayWindow::retranslateUi()
@@ -847,7 +851,7 @@ void ReplayWindow::buildFilterTree()
     }
 
     // Collect available CAN interfaces for the combo boxes
-    BusInterfaceIdList availableInterfaces = _backend->getInterfaceList();
+    BusInterfaceIdList availableInterfaces = _backend->getSetup().getEnabledBusInterfaces();
 
     // Build tree items
     for (auto ifaceIt = ifaceIds.constBegin(); ifaceIt != ifaceIds.constEnd(); ++ifaceIt)
@@ -870,13 +874,14 @@ void ReplayWindow::buildFilterTree()
             for (BusInterfaceId id : availableInterfaces)
             {
                 BusInterface *intf = _backend->getInterfaceById(id);
-                if (intf && intf->busType() == BusType::LIN)
+                if (!intf || intf->busType() != BusType::CAN)
                     continue;
                 combo->addItem(_backend->getInterfaceName(id), QVariant(static_cast<int>(id)));
             }
         }
         else
         {
+            combo->setProperty("linTraceOnly", true);
             combo->setEnabled(false);
             combo->setToolTip(tr("LIN frames can only be replayed to the trace"));
         }
@@ -948,6 +953,25 @@ void ReplayWindow::buildFilterTree()
 
     _filterTree->expandAll();
     _filterTree->blockSignals(false);
+}
+
+void ReplayWindow::refreshOutputInterfaces()
+{
+    const auto enabled = _backend->getSetup().getEnabledBusInterfaces();
+    for (auto *combo : std::as_const(_channelCombos)) {
+        if (combo->property("linTraceOnly").toBool()) continue;
+        const auto selected = combo->currentData();
+        const QSignalBlocker blocker(combo);
+        combo->clear();
+        combo->addItem(tr("Trace only"), -1);
+        for (const auto id : enabled) {
+            const auto *intf = _backend->getInterfaceById(id);
+            if (intf && intf->busType() == BusType::CAN)
+                combo->addItem(_backend->getInterfaceName(id), int(id));
+        }
+        const int index = combo->findData(selected);
+        combo->setCurrentIndex(index >= 0 ? index : 0);
+    }
 }
 
 void ReplayWindow::onFilterItemChanged(QTreeWidgetItem *item, int column)

@@ -84,6 +84,8 @@ void GatewayWindow::populateInterfaceCombo(QComboBox *cb, BusInterfaceId selecte
 {
     for (auto *net : _backend.getSetup().getNetworks()) {
         for (auto *mi : net->interfaces()) {
+            // Fork changes (2026-12-11): hide disabled source/destination choices.
+            if (!mi->isEnabled()) continue;
             BusInterface *intf = _backend.getInterfaceById(mi->busInterface());
             if (!intf || intf->busType() != BusType::CAN)
                 continue;
@@ -93,6 +95,7 @@ void GatewayWindow::populateInterfaceCombo(QComboBox *cb, BusInterfaceId selecte
     }
 
     if (selected != InvalidBusInterfaceId) {
+        cb->setCurrentIndex(-1);
         for (int i = 0; i < cb->count(); ++i) {
             if (static_cast<BusInterfaceId>(cb->itemData(i).toUInt()) == selected) {
                 cb->setCurrentIndex(i);
@@ -113,10 +116,11 @@ void GatewayWindow::onSetupChanged()
         for (int col : {2, 3}) {
             auto *cb = qobject_cast<QComboBox *>(ui->tblRules->cellWidget(row, col));
             if (!cb) continue;
-            const auto prevId = static_cast<BusInterfaceId>(cb->currentData().toUInt());
+            const auto prevId = col == 2 ? _rules.at(row).sourceId : _rules.at(row).destId;
             cb->blockSignals(true);
             cb->clear();
             populateInterfaceCombo(cb, prevId);
+            if (prevId == InvalidBusInterfaceId) cb->setCurrentIndex(-1);
             cb->blockSignals(false);
         }
     }
@@ -124,8 +128,10 @@ void GatewayWindow::onSetupChanged()
 
 void GatewayWindow::refreshInterfaceCombos()
 {
-    const auto srcId  = static_cast<BusInterfaceId>(ui->cbSource->currentData().toUInt());
-    const auto destId = static_cast<BusInterfaceId>(ui->cbDest->currentData().toUInt());
+    const auto srcId = ui->cbSource->currentData().isValid()
+        ? static_cast<BusInterfaceId>(ui->cbSource->currentData().toUInt()) : InvalidBusInterfaceId;
+    const auto destId = ui->cbDest->currentData().isValid()
+        ? static_cast<BusInterfaceId>(ui->cbDest->currentData().toUInt()) : InvalidBusInterfaceId;
 
     ui->cbSource->blockSignals(true);
     ui->cbDest->blockSignals(true);
@@ -182,17 +188,21 @@ void GatewayWindow::addRuleRow(const GatewayRule &rule)
 
     auto *srcCombo = new QComboBox(ui->tblRules);
     populateInterfaceCombo(srcCombo, rule.sourceId);
+    if (rule.sourceId == InvalidBusInterfaceId) srcCombo->setCurrentIndex(-1);
     ui->tblRules->setCellWidget(row, 2, srcCombo);
 
     auto *dstCombo = new QComboBox(ui->tblRules);
     populateInterfaceCombo(dstCombo, rule.destId);
+    if (rule.destId == InvalidBusInterfaceId) dstCombo->setCurrentIndex(-1);
     ui->tblRules->setCellWidget(row, 3, dstCombo);
 
     connect(srcCombo, &QComboBox::currentIndexChanged, this, [this, row, srcCombo](int) {
+        if (!srcCombo->currentData().isValid()) return;
         if (row < _rules.size())
             _rules[row].sourceId = static_cast<BusInterfaceId>(srcCombo->currentData().toUInt());
     });
     connect(dstCombo, &QComboBox::currentIndexChanged, this, [this, row, dstCombo](int) {
+        if (!dstCombo->currentData().isValid()) return;
         if (row < _rules.size())
             _rules[row].destId = static_cast<BusInterfaceId>(dstCombo->currentData().toUInt());
     });
@@ -202,6 +212,7 @@ void GatewayWindow::on_btnAdd_clicked()
 {
     if (ui->cbMessage->count() == 0 || ui->cbSource->count() == 0 || ui->cbDest->count() == 0)
         return;
+    if (!ui->cbSource->currentData().isValid() || !ui->cbDest->currentData().isValid()) return;
 
     GatewayRule rule;
     rule.rawId    = ui->cbMessage->currentData().toUInt();
@@ -225,10 +236,25 @@ void GatewayWindow::on_btnRemove_clicked()
 
 BusInterfaceId GatewayWindow::resolveInterfaceName(const QString &name) const
 {
-    for (int i = 0; i < ui->cbSource->count(); ++i)
-        if (ui->cbSource->itemText(i) == name)
-            return static_cast<BusInterfaceId>(ui->cbSource->itemData(i).toUInt());
+    // Saved rules keep their target while it is unchecked; do not reroute them.
+    for (auto *network : _backend.getSetup().getNetworks())
+        for (auto *mi : network->interfaces()) {
+            auto *intf = _backend.getInterfaceById(mi->busInterface());
+            if (intf && network->name() + ": " + intf->getName() == name)
+                return mi->busInterface();
+        }
     return InvalidBusInterfaceId;
+}
+
+QString GatewayWindow::configuredInterfaceLabel(BusInterfaceId id) const
+{
+    for (auto *network : _backend.getSetup().getNetworks())
+        for (auto *mi : network->interfaces()) {
+            if (mi->busInterface() != id) continue;
+            auto *intf = _backend.getInterfaceById(id);
+            if (intf) return network->name() + ": " + intf->getName();
+        }
+    return {};
 }
 
 bool GatewayWindow::saveXML(Backend &backend, QDomDocument &doc, QDomElement &root)
@@ -247,8 +273,10 @@ bool GatewayWindow::saveXML(Backend &backend, QDomDocument &doc, QDomElement &ro
         QDomElement ruleEl = doc.createElement("rule");
         ruleEl.setAttribute("rawid",  QString("0x%1").arg(_rules.at(row).rawId, 0, 16).toUpper());
         ruleEl.setAttribute("name",   _rules.at(row).name);
-        ruleEl.setAttribute("source", srcCb->currentText());
-        ruleEl.setAttribute("dest",   dstCb->currentText());
+        ruleEl.setAttribute("source", srcCb->currentIndex() >= 0 ? srcCb->currentText()
+            : configuredInterfaceLabel(_rules.at(row).sourceId));
+        ruleEl.setAttribute("dest", dstCb->currentIndex() >= 0 ? dstCb->currentText()
+            : configuredInterfaceLabel(_rules.at(row).destId));
         root.appendChild(ruleEl);
     }
 

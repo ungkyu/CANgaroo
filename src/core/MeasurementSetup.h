@@ -63,6 +63,8 @@ public:
     MeasurementNetwork *getNetwork(int index) const;
     MeasurementNetwork *getNetworkByName(QString name) const;
     QList<MeasurementNetwork*> getNetworks();
+    // Fork changes (2026-12-11): runtime UI choices exclude unchecked interfaces.
+    BusInterfaceIdList getEnabledBusInterfaces() const;
     MeasurementNetwork *createNetwork();
     void removeNetwork(MeasurementNetwork *network);
 
