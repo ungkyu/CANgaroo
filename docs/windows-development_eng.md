@@ -2,7 +2,7 @@
 
 This document tracks CANgaroo's Windows build environment, setup, verification scope, and future features. Update procedures and verification results together when the environment or functionality changes.
 
-- Created / last updated: 2026-11-08 / 2026-11-10
+- Created / last updated: 2026-11-08 / 2026-12-10
 - Repository: `E:\MyWorkspaces\CANgaroo`
 - Current branch: `develop`; the initial `build/qt-20261108` branch was created from `master`.
 - Target: Windows x64 / Qt 6.12.0 / MinGW / Release
@@ -446,3 +446,17 @@ Missing initialization access, XL configuration errors, and FD sample points tha
 - Results: `build/tests/tx-signal-panel-results.txt`. Application log: `build/tx-signal-panel-build.log`. Offscreen font/size-hint warnings occurred; physical transmission and full-application manual GUI checks remain separate.
 - Commit title: `feat: add multi-message live signal panel`. Check Git for the actual commit ID and remote synchronization status.
 - Standard `build/qt-mingw-release/bin/cangaroo.exe` Release compilation/linking completed.
+
+## 21. FEAT-008: BLF trace replay (2026-12-10)
+
+- Add Vector BLF (`*.blf`) to Replay > Load. Map BLF CAN1/CAN2 channels to output interfaces, then press Play. Existing speed, RX/TX filters, loop and measurement Autoplay settings apply.
+- Opening a file does not transmit. Playback starts with Play or the existing measurement-start Autoplay behavior. Physical transmission requires open interfaces and appropriate CAN/CAN FD settings. Error frames are loaded for display but are not sent to hardware, following existing Replay behavior.
+- Implement native C++ BlfReader with no additional Python runtime packages. Read uncompressed/zlib containers, objects spanning containers, object header versions 1/2, and 10-microsecond/nanosecond timestamps.
+- Support CAN_MESSAGE(1), CAN_MESSAGE2(86), CAN_ERROR_EXT(73), CAN_FD_MESSAGE(100), CAN_FD_MESSAGE_64(101). Preserve standard/extended ID, RTR, RX/TX, FD/BRS/ESI, up to 64 payload bytes and original one-based channel numbers. Read times relative to file start, convert to microseconds and stable-sort by timestamp.
+- Skip non-CAN events; this is not support for every BLF object/compression variant. Reject truncation, invalid sizes/compression/DLC and prevent partial replay on failure. Bound each object/container to 64 MiB. The complete message list remains in memory, as with existing Replay; large-file memory use remains a consideration.
+- Add zlib development headers/link library as a build dependency. The current MinGW kit supplies zlib 1.2.13; the resulting executable introduces no additional zlib DLL dependency. Update README, THIRD_PARTY_NOTICES and LICENSES/Zlib.txt. Source-only publication policy remains unchanged.
+- Use python-can 4.6.1 as a format reference and optional fixture generator only. Its local .deps/blf-test installation is ignored and unnecessary at application runtime. Store the generator and synthetic BLF fixtures in tests/blf_reader.
+- BlfReaderTest: 7 passed / 0 failed including initialization/cleanup. Cover independent python-can fixtures, raw/zlib input, channels, FD, RTR, errors, split objects, timestamp units and malformed input. Results: `build/tests/blf-reader-results.txt`.
+- Standard Release compilation/linking completed: `build/qt-mingw-release/bin/cangaroo.exe`; log: `build/blf-replay-build.log`. User-provided files, full manual GUI operation and physical CAN replay remain unverified.
+- Commit title: `feat: add BLF trace replay support`. Check Git history for the actual commit ID and remote synchronization status.
+- The inherited Windows pybind11 path auto-detection command in src.pro prints a Python SyntaxError. build-qt.ps1 supplies explicit pybind11/Python include paths and the import library, and qmake/make completed with exit code 0. Cleanup of that inherited auto-detection command is outside this BLF change.

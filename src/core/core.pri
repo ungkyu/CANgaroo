@@ -1,4 +1,8 @@
 INCLUDEPATH += $$PWD
+# Fork changes (2026-12-10): bounded BLF decompression using zlib.
+LIBS += -lz
+SOURCES += $$PWD/BlfReader.cpp
+HEADERS += $$PWD/BlfReader.h
 
 SOURCES += \
     $$PWD/Backend.cpp \

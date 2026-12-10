@@ -1,6 +1,6 @@
 # Source and dependency notices
 
-Updated: 2026-11-08. This fork publishes source code, tests, build scripts and
+Updated: 2026-12-10. This fork publishes source code, tests, build scripts and
 documentation. It does not offer its own executables, installers, bundled runtime
 libraries or vendor SDKs. Local build outputs and `.deps/` are ignored by Git.
 
@@ -17,6 +17,8 @@ every inherited file, firmware dependency, or optional driver.
 | Qt modules, including Charts | External build/runtime dependencies, not bundled here | Qt Charts is commercial or GPLv3. Other modules and their third-party dependencies have their own terms. See https://doc.qt.io/qt-6/qtcharts-index.html and https://doc.qt.io/qt-6/licensing.html. |
 | pybind11, pinned 3.1.0 | Installed locally by `scripts/windows/install-deps.ps1`, not vendored | BSD-3-Clause; retain the exact installed package's LICENSE if its source/header files are redistributed. https://github.com/pybind/pybind11 |
 | Python 3.9 runtime/development files | External Qt/MinGW installation, not bundled here | PSF licensing plus notices for incorporated software. https://docs.python.org/3.9/license.html |
+| zlib | External development dependency used by the native BLF reader; current MinGW kit provides 1.2.13 | zlib license; Jean-loup Gailly and Mark Adler. License text: `LICENSES/Zlib.txt`. https://zlib.net/zlib_license.html |
+| python-can 4.6.1 | Optional local test-fixture generator only; package/source not vendored or used by the application | LGPL-3.0-only, as declared by the installed 4.6.1 package metadata. Format reference: https://python-can.readthedocs.io/en/4.6.1/_modules/can/io/blf.html . Fixtures contain synthetic fork-authored messages; the generator imports the separately installed package. https://github.com/hardbyte/python-can |
 | MinGW / GCC runtimes | External toolchain, not bundled here | Component-specific licenses and applicable runtime exceptions; not one project-wide license. |
 | Vector XL and optional adapter SDKs | Installed separately by users; no redistribution permission asserted | Vendor terms apply. Availability of a Qt backend does not grant rights to proprietary SDKs/DLLs or establish GPL compatibility of every configuration. |
 

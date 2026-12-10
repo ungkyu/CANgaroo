@@ -34,3 +34,5 @@ SUBDIRS += tx_generator_list
 SUBDIRS += tx_live_edit
 SUBDIRS += tx_signal_list
 SUBDIRS += tx_signal_panel
+# Fork changes (2026-12-10): BLF replay regression tests.
+SUBDIRS += blf_reader
