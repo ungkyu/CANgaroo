@@ -460,3 +460,15 @@ Missing initialization access, XL configuration errors, and FD sample points tha
 - Standard Release compilation/linking completed: `build/qt-mingw-release/bin/cangaroo.exe`; log: `build/blf-replay-build.log`. User-provided files, full manual GUI operation and physical CAN replay remain unverified.
 - Commit title: `feat: add BLF trace replay support`. Check Git history for the actual commit ID and remote synchronization status.
 - The inherited Windows pybind11 path auto-detection command in src.pro prints a Python SyntaxError. build-qt.ps1 supplies explicit pybind11/Python include paths and the import library, and qmake/make completed with exit code 0. Cleanup of that inherited auto-detection command is outside this BLF change.
+
+## 22. SYNC-001: Rebase validation against the fork parent (2026-12-10)
+
+- Commit and push BLF support on the original develop as `77ee534` (`feat: add BLF trace replay support`).
+- Register `https://github.com/Schildkroet/CANgaroo.git`, the GitHub fork parent, as upstream. Synchronize with this direct parent rather than the top-level ancestor HubertD/cangaroo.
+- At fetch time upstream/master is `f77bfb6` (2026-12-08). Since common ancestor `7be6596`, it contains 36 upstream commits while the original develop contains 10 fork commits.
+- Preserve local/remote develop and rebase the 10 fork commits onto upstream/master on separate branch `integration/upstream-20261210`. This includes upstream version 0.7.3, Hardware dialog, a shared Python interpreter, driver fixes and 144MHz Candle timing presets.
+- Resolve conflicts by retaining both upstream driver/Python tests and fork tests in tests/tests.pro. In DbcParser.h/.cpp combine explicit ProtocolType precedence/J1939 defaults with GenMsgCycleTime defaults/per-message periods. Add a regression test for mixed attributes in either declaration order.
+- Upstream also fixes the Windows pybind11 include-path discovery; the Python SyntaxError recorded for the earlier BLF build no longer occurs on this integration branch.
+- Keep the rebased result on a separate review branch. No force push replacing published develop commit IDs was performed. Build outputs produced while on integration refer to the integrated code.
+- Integrated Release build succeeded (exit 0), log: `build/upstream-rebase-build.log`. Passed DBC 39, Candle timing 22, Vector timing 16, Tx Generator list 4, Live Edit 5, Signal List 5, Signal Panel 6, BLF 7 and Python engine 6 tests, including each suite's initialization/cleanup. Results: `build/tests/rebase-*-results.txt`. Qt deprecation/offscreen warnings remain; physical communication and full manual GUI validation were not performed.
+- Upstream CandleDriverTest simulated gs_usb tests also passed: 287 passed / 0 failed. Across 10 test executables: 397 passed / 0 failed, including initialization/cleanup. Results: `build/tests/rebase-candle_driver-results.txt`. Commit validation notes and the additional regression test as `test: validate upstream rebase integration` and push integration/upstream-20261210.

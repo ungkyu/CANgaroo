@@ -471,3 +471,15 @@ windeployqt 실행 시 Direct3D 12 관련 `dxcompiler.dll`, `dxil.dll` 탐색 �
 - 표준 Release EXE 빌드 완료: `build/qt-mingw-release/bin/cangaroo.exe`; 로그: `build/blf-replay-build.log`. 사용자 실파일, 전체 GUI 수동 조작 및 실장비 송신 검증은 아직 수행하지 않았다.
 - 커밋 제목: `feat: add BLF trace replay support`. 실제 커밋 ID 및 원격 반영 여부는 Git 이력으로 확인한다.
 - 빌드 로그에는 기존 src.pro의 Windows pybind11 경로 자동 조회 명령에서 Python SyntaxError가 출력된다. build-qt.ps1이 pybind11/Python include 경로와 링크 라이브러리를 명시적으로 제공하므로 qmake 및 make는 종료 코드 0으로 완료됐다. 해당 자동 조회 명령의 정리는 이번 BLF 변경 범위에 포함하지 않았다.
+
+## 22. SYNC-001: 포크 원본 최신 코드 rebase 검증 (2026-12-10)
+
+- BLF 기능은 원래 develop의 `77ee534` (`feat: add BLF trace replay support`)로 커밋·push했다.
+- GitHub 포크 parent인 `https://github.com/Schildkroet/CANgaroo.git`를 upstream remote로 등록했다. 최상위 조상 HubertD/cangaroo 대신 직접 포크한 저장소를 동기화 대상으로 사용했다.
+- 조회 시 upstream/master 최신 커밋은 `f77bfb6` (2026-12-08)이며, 기존 develop의 공통 조상 `7be6596` 이후 원본 커밋 36개와 우리 커밋 10개가 갈라져 있었다.
+- 기존 로컬·원격 develop을 보존하고 별도 `integration/upstream-20261210` 브랜치에서 우리 커밋 10개를 upstream/master 위로 rebase했다. 버전 0.7.3, Hardware 대화상자, Python interpreter 공유, 드라이버 수정 및 144MHz Candle 타이밍 등 원본 변경이 포함된다.
+- 충돌 해결: tests/tests.pro의 원본 드라이버/Python 테스트와 기존 fork 테스트를 모두 유지했다. DbcParser.h/.cpp에서는 명시적 ProtocolType 우선 규칙/J1939 기본값과 GenMsgCycleTime 기본값·메시지별 주기를 함께 처리했다. 두 종류 속성이 섞이고 선언 순서가 바뀌는 회귀 테스트를 추가했다.
+- 원본의 Windows pybind11 자동 경로 조회 수정도 포함되어 이전 BLF 빌드에서 기록한 Python SyntaxError가 이 통합 브랜치에서는 더 이상 발생하지 않았다.
+- rebase 결과는 검토용 별도 브랜치에 보관한다. 공개된 develop의 커밋 ID를 교체하는 force push는 수행하지 않았다. integration 브랜치에 전환한 상태에서 생성된 build 산출물은 통합 코드 기준이다.
+- 통합 Release 빌드 성공(종료 코드 0), 로그: `build/upstream-rebase-build.log`. DBC 39, Candle timing 22, Vector timing 16, Tx Generator list 4, Live Edit 5, Signal List 5, Signal Panel 6, BLF 7, Python engine 6개 통과(각 테스트의 초기화·종료 포함). 결과: `build/tests/rebase-*-results.txt`. Qt deprecated 경고와 offscreen 환경 경고는 남아 있으며 실장비 통신·전체 GUI 수동 검증은 수행하지 않았다.
+- 원본 CandleDriverTest 가상 gs_usb 장치 테스트도 287 passed / 0 failed. 전체 10개 테스트 실행 파일에서 총 397 passed / 0 failed(초기화·종료 포함). 결과: `build/tests/rebase-candle_driver-results.txt`. 검증 결과와 추가 회귀 테스트는 `test: validate upstream rebase integration`으로 커밋하고 integration/upstream-20261210에 push한다.

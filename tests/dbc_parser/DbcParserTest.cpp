@@ -76,6 +76,7 @@ private slots:
     void otherAttributesAreSkipped();
     void messageCycleTime_data();
     void messageCycleTime();
+    void protocolAndCycleDefaultsCoexist();
     void cycleTimeCopiedOnDatabaseUpdate();
     void parsesMultiplexer();
     void parsesValueTable();
@@ -329,6 +330,27 @@ void DbcParserTest::messageCycleTime()
     CanDb db;
     QVERIFY(parse(QString("BO_ 100 Msg: 8 ECU_A\n SG_ Sig : 0|8@1+ (1,0) [0|255] \"\" ECU_B\n\n") + attributes, db));
     QCOMPARE(db.getMessageById(100)->getCycleTimeMs(), expected);
+}
+
+// Fork integration (2026-12-10): both attribute defaults share BA_DEF_DEF_.
+void DbcParserTest::protocolAndCycleDefaultsCoexist()
+{
+    const QString message = "BO_ 100 Msg: 8 ECU_A\n"
+                            " SG_ Sig : 0|8@1+ (1,0) [0|255] \"\" ECU_B\n\n";
+    const QString defaults = "BA_DEF_DEF_ \"ProtocolType\" \"J1939\";\n"
+                             "BA_DEF_DEF_ \"GenMsgCycleTime\" 75;\n";
+    for (bool explicitFirst : {false, true}) {
+        CanDb db;
+        const QString overrides = "BA_ \"ProtocolType\" \"CAN\";\n"
+                                  "BA_ \"GenMsgCycleTime\" BO_ 100 20;\n";
+        QVERIFY(parse(message + (explicitFirst ? overrides + defaults : defaults + overrides), db));
+        QVERIFY(!db.isJ1939());
+        QCOMPARE(db.getMessageById(100)->getCycleTimeMs(), 20);
+    }
+    CanDb db;
+    QVERIFY(parse(message + defaults, db));
+    QVERIFY(db.isJ1939());
+    QCOMPARE(db.getMessageById(100)->getCycleTimeMs(), 75);
 }
 
 void DbcParserTest::cycleTimeCopiedOnDatabaseUpdate()
